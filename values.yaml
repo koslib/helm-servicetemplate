@@ -1,4 +1,4 @@
-# Default values for service_template.
+# Default values for servicetpl.
 # This is a YAML-formatted file.
 # Declare variables to be passed into your templates.
 
@@ -15,19 +15,37 @@ image:
 imagePullSecrets: []
 nameOverride: ""
 
+# ─── Rolling update strategy ────────────────────────────────────────────────
 rollingUpdate:
   maxSurge: 1
   maxUnavailable: 0
 
+# ─── Deployment tuning ───────────────────────────────────────────────────────
+# Number of old ReplicaSets to retain (for rollback).
+revisionHistoryLimit: 3
+# Minimum seconds a newly created pod must be ready before considered available.
+minReadySeconds: 0
+# Grace period for pod shutdown.
+terminationGracePeriodSeconds: 30
+# Assign a PriorityClass to the pod.
+priorityClassName: ""
+# Automatically mount the service-account token into pods.
+# Set to false for pods that don't call the Kubernetes API.
+automountServiceAccountToken: true
+
+# ─── Service account ────────────────────────────────────────────────────────
 serviceAccount:
-  # Specifies whether a service account should be created
+  # Specifies whether a service account should be created.
   create: false
-  # Annotations to add to the service account
+  # Annotations to add to the service account.
   annotations: {}
   # The name of the service account to use.
-  # If not set and create is true, a name is generated using the fullname template
+  # If not set and create is true, a name is generated using the fullname template.
   name: ""
+  # Mirror of pod-level automountServiceAccountToken but on the SA object itself.
+  automountServiceAccountToken: true
 
+# ─── Pod metadata ───────────────────────────────────────────────────────────
 podAnnotations: {}
 
 podSecurityContext: {}
@@ -41,14 +59,39 @@ securityContext: {}
   # runAsNonRoot: true
   # runAsUser: 1000
 
+# ─── Topology ───────────────────────────────────────────────────────────────
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+# Spread pods evenly across zones / nodes to avoid single-point failures.
+# https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+topologySpreadConstraints: []
+# Example:
+# - maxSkew: 1
+#   topologyKey: topology.kubernetes.io/zone
+#   whenUnsatisfiable: DoNotSchedule
+#   labelSelector:
+#     matchLabels:
+#       app: my-app
+
+# ─── Service ────────────────────────────────────────────────────────────────
 service:
   type: ClusterIP
   port: 8080
+  annotations: {}
+  # Hint for load-balancers / service meshes about the protocol on this port.
+  # Common values: http, https, grpc, h2c
+  appProtocol: ""
 
+# ─── Public Ingress ─────────────────────────────────────────────────────────
 ingress:
   enabled: false
+  # Selects which IngressClass handles this resource (replaces deprecated annotation).
+  ingressClassName: ""
   annotations: {}
-    # kubernetes.io/ingress.class: nginx
     # kubernetes.io/tls-acme: "true"
   hosts:
     - host: chart-example.local
@@ -58,8 +101,10 @@ ingress:
   #    hosts:
   #      - chart-example.local
 
+# ─── Private Ingress ────────────────────────────────────────────────────────
 ingress_private:
   enabled: false
+  ingressClassName: ""
   annotations:
     kubernetes.io/ingress.class: nginx
     kubernetes.io/tls-acme: "true"
@@ -71,6 +116,54 @@ ingress_private:
   #    hosts:
   #      - chart-example.local
 
+# ─── Gateway API ─────────────────────────────────────────────────────────────
+# Requires Gateway API CRDs (gateway.networking.k8s.io/v1) installed on the cluster.
+# Can be combined with ingress.enabled / ingress_private.enabled independently.
+gateway:
+  enabled: false
+
+  # Set to true to also render a Gateway resource (cluster-scoped listener).
+  # When false, parentRefs must point at an existing Gateway managed externally.
+  createGateway: false
+
+  # GatewayClass name for the rendered Gateway (only used when createGateway: true).
+  className: ""
+
+  # Annotations added to the Gateway resource (createGateway: true only).
+  annotations: {}
+
+  # Listeners for the Gateway (createGateway: true only).
+  # https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.Listener
+  listeners: []
+  # Example:
+  # - name: http
+  #   port: 80
+  #   protocol: HTTP
+  # - name: https
+  #   port: 443
+  #   protocol: HTTPS
+  #   tls:
+  #     mode: Terminate
+  #     certificateRefs:
+  #       - name: my-cert-secret
+
+  # parentRefs in the HTTPRoute pointing at the (existing or created) Gateway.
+  # https://gateway-api.sigs.k8s.io/reference/spec/#gateway.networking.k8s.io/v1.ParentReference
+  parentRefs: []
+  # Example:
+  # - name: my-gateway
+  #   namespace: gateway-system
+  #   sectionName: http
+
+  # Hostnames the HTTPRoute matches (subset of the Gateway listener's hostnames).
+  hostnames: []
+  # Example:
+  # - app.example.com
+
+  # Annotations added to the HTTPRoute resource.
+  routeAnnotations: {}
+
+# ─── Resources ──────────────────────────────────────────────────────────────
 resources: {}
   # limits:
   #   cpu: 100m
@@ -79,35 +172,125 @@ resources: {}
   #   cpu: 100m
   #   memory: 128Mi
 
+# ─── Autoscaling (HPA) ──────────────────────────────────────────────────────
 autoscaling:
   enabled: true
   minReplicas: 2
   maxReplicas: 10
   targetCPUUtilizationPercentage: 80
   targetMemoryUtilizationPercentage: 80
+  # HPA scale-up / scale-down behaviour (autoscaling/v2, stable since k8s 1.23).
+  # https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/#configuring-the-behavior-of-horizontal-pod-autoscale
+  behavior: {}
+  # Example:
+  # behavior:
+  #   scaleUp:
+  #     stabilizationWindowSeconds: 60
+  #     policies:
+  #       - type: Percent
+  #         value: 100
+  #         periodSeconds: 15
+  #   scaleDown:
+  #     stabilizationWindowSeconds: 300
+  #     policies:
+  #       - type: Percent
+  #         value: 25
+  #         periodSeconds: 60
 
-nodeSelector: {}
+# ─── Pod Disruption Budget ───────────────────────────────────────────────────
+podDisruptionBudget:
+  enabled: false
+  # Exactly one of minAvailable or maxUnavailable must be set when enabled.
+  minAvailable: ""
+  maxUnavailable: ""
+  # Example: minAvailable: 1  or  maxUnavailable: "25%"
 
-tolerations: []
-
-affinity: {}
-
+# ─── Environment variables ───────────────────────────────────────────────────
 env: {}
-  # FOO:BAR
+  # FOO: BAR
 
+# Inject all keys from a ConfigMap or Secret as environment variables.
+extraEnvFrom: []
+# Example:
+# - configMapRef:
+#     name: my-config
+# - secretRef:
+#     name: my-secret
+
+# ─── Application secrets ────────────────────────────────────────────────────
+# Values here are base64-encoded and stored in a Kubernetes Secret, then injected
+# into the container as individual env vars via secretKeyRef.
+secrets: {}
+  # MY_API_KEY: supersecret
+
+# ─── Secret volumes ─────────────────────────────────────────────────────────
+# Mount secrets as files under /var/run/secrets/<key>.
+secretsVolumeEnabled: false
+secrets_volume: {}
+  # some_secret_file.json: some-sensitive-value
+
+# ─── Extra volumes / mounts ──────────────────────────────────────────────────
+# Append arbitrary volumes to the pod spec.
+extraVolumes: []
+# Example:
+# - name: config
+#   configMap:
+#     name: my-config
+
+# Append arbitrary volume mounts to the main container.
+extraVolumeMounts: []
+# Example:
+# - name: config
+#   mountPath: /etc/config
+#   readOnly: true
+
+# ─── Init containers / sidecars ─────────────────────────────────────────────
+# Standard init containers (run to completion before main container starts).
+initContainers: []
+# Example:
+# - name: migrate
+#   image: myapp:latest
+#   command: ["./migrate"]
+
+# Native sidecars (k8s >= 1.29, restartPolicy: Always makes them lifecycle-aware).
+# https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+sidecars: []
+# Example:
+# - name: log-forwarder
+#   image: fluent/fluent-bit:latest
+#   restartPolicy: Always
+
+# ─── Health checks ──────────────────────────────────────────────────────────
 healthchecks:
   enabled: true
   path: /health
   port: http
   initialDelaySeconds: 0
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+  successThreshold: 1
+  # Startup probe runs once at boot and disables liveness until it succeeds.
+  # Useful for slow-starting apps that would otherwise be killed before readiness.
+  startupProbe:
+    enabled: false
+    path: /health
+    port: http
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 30
 
-# Container command optionally enabled
+# ─── Container lifecycle hooks ───────────────────────────────────────────────
+lifecycle: {}
+# Example:
+# preStop:
+#   exec:
+#     command: ["/bin/sh", "-c", "sleep 5"]
+
+# ─── Container command override ─────────────────────────────────────────────
+# Container command optionally enabled.
 containerCommand:
   enabled: false
   command: ""
   args: []
-
-# Mount secrets as volumes
-secretsVolumeEnabled: false # defaults to false. If it exists
-secrets_volume:
-  # some_secret_file.json: some-sensitive-value # this will be mounted as a volume in the path defined above

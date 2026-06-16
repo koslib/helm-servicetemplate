@@ -25,19 +25,12 @@ spec:
     - type: Resource
       resource:
         name: memory
-        target: 
+        target:
           type: Utilization
           averageUtilization: {{ .Values.autoscaling.targetMemoryUtilizationPercentage }}
   {{- end }}
-  
-  # TODO: support for `behavior` field came in v1.18. Support it accordingly.
-  # behavior:
-  #   scalUp:
-  #     stabilizationWindowSeconds: 60
-    # scaleDown:
-      # stabilizationWindowSeconds: 10
-      # policies:
-      # - type: Percent
-      #   value: 100
-      #   periodSeconds: 15
+  {{- with .Values.autoscaling.behavior }}
+  behavior:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 {{- end }}

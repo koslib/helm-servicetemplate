@@ -1,0 +1,47 @@
+Thank you for installing {{ .Chart.Name }} (chart version {{ .Chart.Version }}, app version {{ .Chart.AppVersion }}).
+
+Release name : {{ .Release.Name }}
+Namespace    : {{ .Release.Namespace }}
+
+─── Service ────────────────────────────────────────────────────────────────
+  kubectl get svc {{ include "service_template.fullname" . }} -n {{ .Release.Namespace }}
+
+  To forward the service port locally:
+  kubectl port-forward svc/{{ include "service_template.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+  Then visit: http://localhost:{{ .Values.service.port }}
+
+{{- if .Values.ingress.enabled }}
+
+─── Ingress (public) ───────────────────────────────────────────────────────
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.ingress_private.enabled }}
+
+─── Ingress (private) ──────────────────────────────────────────────────────
+{{- range .Values.ingress_private.hosts }}
+  http{{ if $.Values.ingress_private.tls }}s{{ end }}://{{ .host }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.gateway.enabled }}
+
+─── Gateway API ────────────────────────────────────────────────────────────
+  HTTPRoute: {{ include "service_template.fullname" . }}
+{{- if .Values.gateway.createGateway }}
+  Gateway  : {{ include "service_template.fullname" . }} (managed by this release)
+{{- else }}
+  Gateway  : referenced via parentRefs (managed externally)
+{{- end }}
+{{- range .Values.gateway.hostnames }}
+  Host     : {{ . }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.autoscaling.enabled }}
+
+─── Autoscaling ────────────────────────────────────────────────────────────
+  HPA: {{ .Values.autoscaling.minReplicas }} – {{ .Values.autoscaling.maxReplicas }} replicas
+{{- end }}

@@ -5,9 +5,11 @@ metadata:
   labels:
     {{- include "service_template.labels" . | nindent 4 }}
 spec:
-{{- if not .Values.autoscaling.enabled }}
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
-{{- end }}
+  {{- end }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  minReadySeconds: {{ .Values.minReadySeconds }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -18,10 +20,13 @@ spec:
       {{- include "service_template.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-    {{- with .Values.podAnnotations }}
       annotations:
+        {{- if .Values.secrets }}
+        checksum/secrets: {{ include (print $.Template.BasePath "/secrets.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
-    {{- end }}
+        {{- end }}
       labels:
         {{- include "service_template.selectorLabels" . | nindent 8 }}
     spec:
@@ -30,50 +35,91 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "service_template.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- if .Values.priorityClassName }}
+      priorityClassName: {{ .Values.priorityClassName | quote }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      
-      {{- if .Values.secretsVolumeEnabled }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      {{- if .Values.initContainers }}
+      initContainers:
+        {{- toYaml .Values.initContainers | nindent 8 }}
+      {{- end }}
+
+      {{- if or .Values.secretsVolumeEnabled .Values.extraVolumes }}
       volumes:
+        {{- if .Values.secretsVolumeEnabled }}
         - name: secrets
-          secret: 
+          secret:
             secretName: {{ include "service_template.fullname" . }}-volume
             items:
             {{- range $key, $val := .Values.secrets_volume }}
               - key: {{ $key }}
                 path: {{ $key }}
             {{- end }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- end }}
 
       containers:
-        - name: {{ .Values.serviceName }}
+        - name: {{ .Values.serviceName | default (include "service_template.fullname" .) }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- if .Values.containerCommand.enabled }}
           command: {{ .Values.containerCommand.command }}
-          args: {{ .Values.containerCommand.args }}
+          args: {{ toYaml .Values.containerCommand.args | nindent 12 }}
           {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
               protocol: TCP
           {{- if .Values.healthchecks.enabled }}
+          {{- if .Values.healthchecks.startupProbe.enabled }}
+          startupProbe:
+            httpGet:
+              path: {{ .Values.healthchecks.startupProbe.path }}
+              port: {{ .Values.healthchecks.startupProbe.port }}
+            initialDelaySeconds: {{ .Values.healthchecks.startupProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.healthchecks.startupProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.healthchecks.startupProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.healthchecks.startupProbe.failureThreshold }}
+          {{- end }}
           livenessProbe:
             httpGet:
               path: {{ .Values.healthchecks.path }}
               port: {{ .Values.healthchecks.port }}
             initialDelaySeconds: {{ .Values.healthchecks.initialDelaySeconds }}
+            periodSeconds: {{ .Values.healthchecks.periodSeconds }}
+            timeoutSeconds: {{ .Values.healthchecks.timeoutSeconds }}
+            failureThreshold: {{ .Values.healthchecks.failureThreshold }}
           readinessProbe:
             httpGet:
               path: {{ .Values.healthchecks.path }}
               port: {{ .Values.healthchecks.port }}
             initialDelaySeconds: {{ .Values.healthchecks.initialDelaySeconds }}
-          {{- end }}  
+            periodSeconds: {{ .Values.healthchecks.periodSeconds }}
+            timeoutSeconds: {{ .Values.healthchecks.timeoutSeconds }}
+            successThreshold: {{ .Values.healthchecks.successThreshold }}
+            failureThreshold: {{ .Values.healthchecks.failureThreshold }}
+          {{- end }}
+          {{- with .Values.lifecycle }}
+          lifecycle:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- $secretKeyRef := include "service_template.fullname" . }}
+          {{- if or .Values.env .Values.secrets }}
           env:
           {{- range $key, $val := .Values.env }}
             - name: {{ $key }}
@@ -85,17 +131,30 @@ spec:
                 secretKeyRef:
                   name: {{ $secretKeyRef }}
                   key: {{ $key }}
-          {{- end -}}
-          
-          {{- if .Values.secretsVolumeEnabled }}
+          {{- end }}
+          {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or .Values.secretsVolumeEnabled .Values.extraVolumeMounts }}
           volumeMounts:
-          {{- range $key, $val := .Values.secrets_volume }}
-          - name: secrets
-            mountPath: /var/run/secrets/{{ $key }}
-            subPath: {{ $key }}
-            readOnly: true
-          {{- end -}}
-          {{- end -}}
+            {{- if .Values.secretsVolumeEnabled }}
+            {{- range $key, $val := .Values.secrets_volume }}
+            - name: secrets
+              mountPath: /var/run/secrets/{{ $key }}
+              subPath: {{ $key }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- end }}
+
+        {{- with .Values.sidecars }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
 
       {{- with .Values.nodeSelector }}
       nodeSelector:
