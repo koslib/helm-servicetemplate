@@ -1,5 +1,15 @@
 apiVersion: v2
 name: servicetpl
 description: A Helm chart for services running on Kubernetes
+type: application
 
-version: 0.16.2
+# kubeVersion constrains the cluster version; Gateway API v1 and HPA autoscaling/v2
+# are stable on Kubernetes >= 1.31.
+kubeVersion: ">=1.31.0-0"
+
+# Chart version follows semver. Bump on every change.
+version: 0.17.0
+
+# appVersion is the default image tag used when image.tag is not set.
+# Override per-release with --set image.tag=<sha>.
+appVersion: "1.0.0"
