@@ -1,5 +1,4 @@
 {{/* vim: set filetype=mustache: */}}
-{{/*
 
 {{/*
 Create a default fully qualified app name.
@@ -26,7 +25,6 @@ Create chart name and version as used by the chart label.
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-
 {{/*
 Common labels
 */}}
@@ -49,12 +47,28 @@ app: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Create the name of the service account to use
+Create the name of the service account to use.
 */}}
 {{- define "service_template.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
 {{- default (include "service_template.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
+{{- end }}
+{{- end }}
+
+{{/*
+Resolve the name of the Gateway resource for use in HTTPRoute parentRefs.
+When gateway.createGateway is true the chart owns the Gateway, so use the
+fullname. Otherwise fall back to gateway.parentRefs[0].name if set, or the
+fullname as a convention (callers should set parentRefs explicitly).
+*/}}
+{{- define "service_template.gatewayName" -}}
+{{- if .Values.gateway.createGateway }}
+{{- include "service_template.fullname" . }}
+{{- else if .Values.gateway.parentRefs }}
+{{- (index .Values.gateway.parentRefs 0).name }}
+{{- else }}
+{{- include "service_template.fullname" . }}
 {{- end }}
 {{- end }}
